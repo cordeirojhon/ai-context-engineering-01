@@ -50,7 +50,14 @@ const rl = readline.createInterface({
 });
 
 while (true) {
-    const userPrompt = await rl.question('Você (digite sua pergunta ou "sair" para encerrar): ');
+    let userPrompt: string;
+    try {
+        userPrompt = await rl.question('Você (digite sua pergunta ou "sair" para encerrar): ');
+    } catch {
+        // Ctrl+D ou fim da entrada (pipe): o readline fecha; encerra como se fosse "sair".
+        console.log('\nEntrada encerrada. Até logo!');
+        break;
+    }
 
     if (userPrompt.toLowerCase() === 'sair') {
         console.log('Encerrando o chatbot. Até logo!');
@@ -84,6 +91,14 @@ while (true) {
     }
 
     printResult(result);
+
+    // Observabilidade: toda decisão da autocrítica fica registrada; reescritas também aparecem no terminal.
+    if (result.critica && result.rascunho !== undefined) {
+        messageRepository.logCritique(sessionId, userPrompt, result.critica, result.rascunho, result.bruta);
+        if (!result.critica.aprovado) {
+            console.log(`[autocrítica] Resposta reescrita | violações: ${result.critica.violacoes.join(', ') || 'não especificadas'} | motivo: ${result.critica.sugestao}\n`);
+        }
+    }
 
     // Mensagens bloqueadas pela guarda de entrada podem conter dados sensíveis: não são persistidas.
     if (result.origem !== 'guarda-entrada') {

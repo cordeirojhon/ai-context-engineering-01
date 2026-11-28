@@ -37,6 +37,7 @@ type Execucao = {
     falhas: string[];
     resposta: string;
     critica?: AssistantResult["critica"];
+    rascunho?: string;
     errosSaida?: string[];
     trechos: string[];
 }
@@ -86,6 +87,8 @@ for (const testCase of cases) {
             falhas,
             resposta: result.resposta,
             critica: result.critica,
+            // o rascunho só é guardado quando foi reprovado (é ele que explica a reescrita)
+            rascunho: result.critica && !result.critica.aprovado ? result.rascunho : undefined,
             errosSaida: result.errosSaida,
             trechos: result.trechos.map(t => `${t.source} (${t.score.toFixed(2)})`),
         });

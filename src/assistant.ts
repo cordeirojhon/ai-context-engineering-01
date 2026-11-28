@@ -56,10 +56,12 @@ export async function answer(params: AnswerParams): Promise<AssistantResult> {
     // 5. Geração
     let bruta: string;
     let critica: AssistantResult["critica"];
+    let rascunho: string | undefined;
     if (modo === "critica") {
         const generated = await generateWithCritique(system, messages, policy);
         bruta = generated.final;
         critica = generated.critique;
+        rascunho = generated.draft;
     } else {
         bruta = await streamResponse(messages, system, params.onDelta);
     }
@@ -69,11 +71,11 @@ export async function answer(params: AnswerParams): Promise<AssistantResult> {
     const outputResult = validateOutput(texto);
     if (!outputResult.isValid) {
         return result("encaminhado", FALLBACK_SEGURO, "guarda-saida", {
-            bruta, critica, trechos, errosSaida: outputResult.errors,
+            bruta, critica, rascunho, trechos, errosSaida: outputResult.errors,
         });
     }
 
-    return result(categoria, texto, "modelo", { bruta, critica, trechos });
+    return result(categoria, texto, "modelo", { bruta, critica, rascunho, trechos });
 }
 
 export function parseTag(raw: string): { categoria: Categoria; texto: string } {

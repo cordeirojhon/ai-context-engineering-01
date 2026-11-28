@@ -62,6 +62,7 @@ export type AssistantResult = {
     origem: 'guarda-entrada' | 'guarda-critica' | 'modelo' | 'guarda-saida';
     regraAcionada?: string;
     critica?: CritiqueResult;
+    rascunho?: string;           // primeira versão gerada, antes da autocrítica
     trechos: Trecho[];
     errosSaida?: string[];
 }

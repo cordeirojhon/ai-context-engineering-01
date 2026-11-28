@@ -57,6 +57,7 @@ O pipeline fica em [`src/assistant.ts`](src/assistant.ts) e é **o mesmo** usado
 ## Estrutura de pastas
 
 ```
+├── .env.example                      # modelo das variáveis de ambiente (copiado por npm run env:setup)
 ├── policies/regras.json              # camada de regras (policy layer), versionada
 ├── data/beneficiarios.json           # camada de dados do usuário (cadastro simulado)
 ├── docs/
@@ -70,6 +71,7 @@ O pipeline fica em [`src/assistant.ts`](src/assistant.ts) e é **o mesmo** usado
     ├── assistant.ts                  # pipeline de atendimento (compartilhado)
     ├── ingest.ts                     # ingestão da base de conhecimento
     ├── runTests.ts                   # executa os casos de teste N vezes
+    ├── auditoria.ts                  # consulta a trilha de auditoria da autocrítica
     ├── context/                      # montagem do contexto em camadas
     ├── guards/                       # validações determinísticas (antes/depois do LLM)
     ├── tests/cases.ts                # 16 casos de teste
@@ -85,7 +87,7 @@ O pipeline fica em [`src/assistant.ts`](src/assistant.ts) e é **o mesmo** usado
 
 ```bash
 npm install
-npm run env:setup          # cria o .env.local; preencha GOOGLE_API_KEY
+npm run env:setup          # copia .env.example para .env.local; preencha GOOGLE_API_KEY
 npm run ingest             # gera embeddings da base de conhecimento (vector_db.db)
 ```
 
@@ -114,6 +116,24 @@ npm run typecheck
 
 Cada execução grava `outputs/<modo>/relatorio.md` e `resultados.json`, com a resposta, a categoria, a crítica do auditor, os trechos recuperados e as falhas de cada rodada.
 
+### Auditoria da autocrítica
+
+No modo `critica`, cada decisão do auditor fica gravada na tabela `critique_log` do `atendimento.db`: o veredito em JSON, o rascunho original e a resposta final. Quando uma resposta é reescrita, o chat avisa no terminal:
+
+```
+[autocrítica] Resposta reescrita | violações: R03 | motivo: A resposta garante a cobertura do procedimento...
+```
+
+Para consultar o histórico:
+
+```bash
+npm run auditoria                  # últimas 10 respostas reescritas (rascunho x final)
+npm run auditoria -- --todas       # inclui as aprovadas de primeira
+npm run auditoria -- --limite 50
+```
+
+Nos testes, a crítica de cada execução e o rascunho das reprovadas vão para `outputs/<modo>/resultados.json`.
+
 ### Variáveis de ambiente (opcionais)
 
 | Variável | Padrão | Uso |
@@ -123,6 +143,33 @@ Cada execução grava `outputs/<modo>/relatorio.md` e `resultados.json`, com a r
 | `TEMPERATURE` | `0` | menor variação entre execuções |
 | `RATE_LIMIT_RPM` | `15` | requisições por minuto |
 | `MAX_HISTORY_TOKENS` | `3000` | limite para resumir o histórico |
+
+## Como reproduzir os outputs
+
+Os relatórios em `outputs/` foram gerados com os comandos abaixo. Para reproduzir do zero, com uma chave gratuita do [Google AI Studio](https://aistudio.google.com/apikey):
+
+```bash
+git clone https://github.com/cordeirojhon/ai-context-engineering-01.git
+cd ai-context-engineering-01
+npm install
+
+npm run env:setup                            # 1. cria .env.local a partir do .env.example
+#                                              2. edite .env.local e preencha GOOGLE_API_KEY
+
+npm run ingest                               # 3. indexa a base de conhecimento (22 chunks)
+
+npm run test:cenarios -- --rodadas 3         # 4. modo autocrítica  -> outputs/critica/
+npm run test:cenarios -- --rodadas 3 --stream  # 5. modo stream     -> outputs/stream/
+```
+
+| Arquivo gerado | Conteúdo |
+|---|---|
+| `outputs/<modo>/relatorio.md` | resumo, tabela por caso (categoria em cada rodada, taxa de acerto, consistência) e a resposta de cada caso |
+| `outputs/<modo>/resultados.json` | dados completos de cada execução: resposta, categoria, origem (modelo ou guarda), crítica do auditor, rascunho reprovado, trechos do RAG e falhas |
+
+**Tempo e cota:** com o rate limit padrão (15 RPM), o modo autocrítica leva uns 12 minutos e o stream uns 5. A bateria completa faz cerca de 220 chamadas, dentro da cota gratuita diária do Gemini. Se aparecer `[retry] ... 429`, o backoff tenta de novo sozinho.
+
+**Resultados podem variar um pouco:** mesmo com temperatura 0, a geração não é 100% determinística, e a camada de dados usa a data de hoje (os "dias de plano" mudam com o tempo). Os critérios dos testes (categoria e padrões obrigatórios ou proibidos) foram escritos para continuar válidos com essas variações.
 
 ## Modos: autocrítica × stream
 
