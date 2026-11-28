@@ -4,3 +4,6 @@ node_modules
 .env
 .env.*
 !.env.example
+
+# sqlite (base vetorial e histórico de sessões são gerados localmente)
+*.db
