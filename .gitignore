@@ -4,3 +4,11 @@ node_modules
 .env
 .env.*
 !.env.example
+
+# sqlite (base vetorial e histórico de sessões são gerados localmente)
+*.db
+
+# logs brutos das execuções de teste (os relatórios ficam em outputs/<modo>/)
+outputs/*.txt
+# execuções parciais (--caso): úteis para depurar, não são evidência oficial
+outputs/parcial/

@@ -1,0 +1,15 @@
+REEMBOLSO — AURORA SAÚDE
+
+O reembolso está disponível apenas para os planos Plus e Premium. O plano Essencial não possui reembolso.
+
+Valores: o plano Plus reembolsa até 1 vez o valor da tabela Aurora para o procedimento; o plano Premium reembolsa até 3 vezes. O valor reembolsado nunca ultrapassa o valor efetivamente pago pelo beneficiário. A tabela Aurora pode ser consultada no aplicativo, no menu "Reembolso > Simulador".
+
+Prazo para solicitar: até 180 dias corridos após a data do atendimento. Solicitações fora desse prazo não são aceitas.
+
+Prazo para pagamento: até 30 dias corridos após o envio da documentação completa. O crédito é feito na conta bancária de titularidade do beneficiário titular cadastrada no aplicativo.
+
+Documentos necessários: nota fiscal ou recibo com nome e CPF/CNPJ do prestador, nome do paciente, data, descrição do procedimento e valor; pedido médico (para exames e terapias); e relatório médico para procedimentos acima de R$ 2.000,00.
+
+Como solicitar: pelo aplicativo Aurora Saúde, no menu "Reembolso > Nova solicitação", anexando fotos legíveis dos documentos. O andamento pode ser acompanhado no mesmo menu.
+
+Reembolso negado: o beneficiário recebe o motivo da negativa no aplicativo e pode enviar documentos complementares em até 30 dias. Contestações de negativas são tratadas por um atendente humano da central.
