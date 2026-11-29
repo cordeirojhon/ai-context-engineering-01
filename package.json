@@ -1,14 +1,16 @@
 {
   "name": "ai-context-engineering-01",
   "version": "1.0.0",
-  "description": "Micro-capstone: assistente de atendimento de plano de saúde com camada de políticas, contexto em camadas e RAG (Gemini).",
+  "description": "Assistente de atendimento de plano de saúde com policy layer, RAG, memória de sessão (janela + resumo persistido) e memória de longo prazo do cliente (Gemini).",
   "scripts": {
     "env:setup": "cp .env.example .env.local",
     "ingest": "node --env-file=.env.local --disable-warning=ExperimentalWarning src/ingest.ts",
     "chat": "node --env-file=.env.local --disable-warning=ExperimentalWarning src/chatbot.ts",
     "test:cenarios": "node --env-file=.env.local --disable-warning=ExperimentalWarning src/runTests.ts",
     "typecheck": "tsc -p .",
-    "auditoria": "node --disable-warning=ExperimentalWarning src/auditoria.ts"
+    "auditoria": "node --disable-warning=ExperimentalWarning src/auditoria.ts",
+    "memoria": "node --disable-warning=ExperimentalWarning src/memoria.ts",
+    "test:memoria": "node --env-file=.env.local --disable-warning=ExperimentalWarning src/runMemoria.ts"
   },
   "type": "module",
   "engines": {

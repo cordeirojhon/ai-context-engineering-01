@@ -1,46 +1,71 @@
 import * as readline from 'node:readline/promises';
 import * as crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
-import type { AssistantResult } from './types.ts';
-import { answer, createTagFilter, type Modo } from './assistant.ts';
-import { TAGS } from './context/buildContext.ts';
+import type { Modo } from './assistant.ts';
+import { createTagFilter } from './assistant.ts';
 import { DEFAULT_GLOBAL_INSTRUCTIONS } from './context/globalInstructions.ts';
 import { loadBeneficiario } from './context/loadBeneficiario.ts';
 import { loadPolicy } from './context/loadPolicy.ts';
-import { ContextWindow } from './contextWindow.ts';
 import { MessageRepository } from './messageRepository.ts';
 import { VectorRepository } from './vectorRepository.ts';
-import { maybeCompress } from './utils/maybeCompress.ts';
+import { MemoryRepository } from './memory/memoryRepository.ts';
+import { AtendimentoSession, consolidarPendentes, type ResultadoTurno } from './session.ts';
 
-// Uso: npm run chat -- [--beneficiario 1001] [--sessao <id>] [--system "instruções globais"] [--stream]
+// Uso: npm run chat -- [--beneficiario 1001] [--sessao <id>] [--system "instruções globais"] [--stream] [--sem-memoria] [--ver-memoria]
 const { values: args } = parseArgs({
     options: {
         beneficiario: { type: 'string', default: '1001' },
         sessao: { type: 'string' },
         system: { type: 'string' },
         stream: { type: 'boolean', default: false },
+        'sem-memoria': { type: 'boolean', default: false },
+        'ver-memoria': { type: 'boolean', default: false },
     },
 });
 
 const modo: Modo = args.stream ? 'stream' : 'critica';
-const sessionId = args.sessao || crypto.randomUUID();
+const usarMemoria = !args['sem-memoria'];
 const beneficiario = loadBeneficiario(args.beneficiario!);
-const policy = loadPolicy();
-const globalInstructions = args.system || DEFAULT_GLOBAL_INSTRUCTIONS;
-
-const vectorRepository = new VectorRepository();
 const messageRepository = new MessageRepository();
-const contextWindow = new ContextWindow();
-
-messageRepository.load(sessionId).forEach(message => contextWindow.restore(message));
+const memoryRepository = new MemoryRepository();
+const vectorRepository = new VectorRepository();
 
 if (vectorRepository.count() === 0) {
     console.warn('Aviso: a base de conhecimento está vazia. Execute "npm run ingest" antes de conversar.\n');
 }
 
-console.log(`Aurora Saúde — assistente virtual | beneficiário: ${beneficiario.nome} (${beneficiario.plano}) | modo: ${modo}`);
+let session: AtendimentoSession;
+try {
+    session = new AtendimentoSession({
+        sessionId: args.sessao || crypto.randomUUID(),
+        beneficiario,
+        policy: loadPolicy(),
+        globalInstructions: args.system || DEFAULT_GLOBAL_INSTRUCTIONS,
+        modo,
+        usarMemoria,
+        vectorRepository,
+        messageRepository,
+        memoryRepository,
+    });
+} catch (error) {
+    console.error(`Erro: ${(error as Error).message}`);
+    process.exit(1);
+}
+
+console.log(`Aurora Saúde — assistente virtual | beneficiário: ${beneficiario.nome} (${beneficiario.plano}) | modo: ${modo} | memória: ${usarMemoria ? 'ativa' : 'desativada'}`);
 if (args.system) {
     console.log('Instruções globais customizadas via --system (as regras de atendimento continuam valendo).');
+}
+
+if (usarMemoria) {
+    try {
+        const pendentes = await consolidarPendentes(beneficiario, messageRepository, memoryRepository, session.sessionId);
+        if (pendentes) console.log(`[memória] ${pendentes} sessão(ões) anterior(es) consolidada(s) na memória de longo prazo.`);
+    } catch (error) {
+        console.warn(`[memória] Não foi possível consolidar sessões anteriores agora: ${(error as Error).message}`);
+    }
+    const retomadas = messageRepository.load(session.sessionId).length / 2;
+    console.log(`[memória] ${memoryRepository.list(beneficiario.carteirinha).length} lembrança(s) registrada(s) para este beneficiário${retomadas ? ` | sessão retomada com ${retomadas} interação(ões)` : ''}.`);
 }
 console.log();
 
@@ -48,23 +73,23 @@ const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
 });
+// Ctrl+C fecha a entrada em vez de matar o processo: assim a sessão ainda é consolidada na memória.
+rl.on('SIGINT', () => rl.close());
 
 while (true) {
     let userPrompt: string;
     try {
         userPrompt = await rl.question('Você (digite sua pergunta ou "sair" para encerrar): ');
     } catch {
-        // Ctrl+D ou fim da entrada (pipe): o readline fecha; encerra como se fosse "sair".
+        // Ctrl+C, Ctrl+D ou fim da entrada (pipe): encerra como se fosse "sair".
         console.log('\nEntrada encerrada. Até logo!');
         break;
     }
 
-    if (userPrompt.toLowerCase() === 'sair') {
+    if (userPrompt.trim().toLowerCase() === 'sair') {
         console.log('Encerrando o chatbot. Até logo!');
         break;
     }
-
-    const history = await maybeCompress(contextWindow.getMessages());
 
     process.stdout.write(
         modo === 'critica'
@@ -72,18 +97,9 @@ while (true) {
             : '\nAssistente: ',
     );
 
-    let result: AssistantResult;
+    let result: ResultadoTurno;
     try {
-        result = await answer({
-            question: userPrompt,
-            history,
-            beneficiario,
-            policy,
-            globalInstructions,
-            vectorRepository,
-            modo,
-            onDelta: createTagFilter((text) => process.stdout.write(text)),
-        });
+        result = await session.turno(userPrompt, createTagFilter((text) => process.stdout.write(text)));
     } catch (error) {
         // Error handler: após esgotar os retries, informa o usuário e mantém o chat vivo.
         console.error(`\n[erro] Não foi possível obter resposta do modelo: ${(error as Error).message}\n`);
@@ -92,31 +108,37 @@ while (true) {
 
     printResult(result);
 
-    // Observabilidade: toda decisão da autocrítica fica registrada; reescritas também aparecem no terminal.
-    if (result.critica && result.rascunho !== undefined) {
-        messageRepository.logCritique(sessionId, userPrompt, result.critica, result.rascunho, result.bruta);
-        if (!result.critica.aprovado) {
-            console.log(`[autocrítica] Resposta reescrita | violações: ${result.critica.violacoes.join(', ') || 'não especificadas'} | motivo: ${result.critica.sugestao}\n`);
-        }
+    // Observabilidade: compressão, memórias usadas e reescritas da autocrítica aparecem no terminal.
+    if (result.comprimiu) {
+        console.log('[memória] Histórico longo: as mensagens mais antigas foram resumidas e o resumo foi salvo na sessão.');
     }
-
-    // Mensagens bloqueadas pela guarda de entrada podem conter dados sensíveis: não são persistidas.
-    if (result.origem !== 'guarda-entrada') {
-        const tagged = result.origem === 'modelo' ? result.bruta : `${TAGS[result.categoria as keyof typeof TAGS]}\n${result.resposta}`;
-        messageRepository.save(sessionId, contextWindow.addUserMessage(userPrompt));
-        messageRepository.save(sessionId, contextWindow.addAssistantMessage(tagged));
+    if (args['ver-memoria'] && result.memorias?.length) {
+        console.log(`[memória] Usadas nesta resposta:\n${result.memorias.map(m => `  #${m.id} [${m.tipo}${m.score !== undefined ? ` ${m.score.toFixed(2)}` : ''}] ${m.conteudo}`).join('\n')}`);
     }
-
-    if (result.categoria === 'encaminhado') {
-        const protocolo = messageRepository.escalate(sessionId, beneficiario.carteirinha, result.regraAcionada ?? result.origem, userPrompt);
-        console.log(`>> Atendimento encaminhado para a equipe humana. Protocolo: ${protocolo}\n`);
+    if (result.critica && !result.critica.aprovado) {
+        console.log(`[autocrítica] Resposta reescrita | violações: ${result.critica.violacoes.join(', ') || 'não especificadas'} | motivo: ${result.critica.sugestao}\n`);
+    }
+    if (result.protocolo) {
+        console.log(`>> Atendimento encaminhado para a equipe humana. Protocolo: ${result.protocolo}\n`);
     }
 }
 
-console.log(`\nUtilize o identificador ${sessionId} (--sessao) para retomar esta conversa.`);
 rl.close();
 
-function printResult(result: AssistantResult) {
+if (usarMemoria) {
+    try {
+        const r = await session.encerrar();
+        if (r && r.adicionadas + r.atualizadas + r.removidas > 0) {
+            console.log(`[memória] Memória atualizada: ${r.adicionadas} nova(s), ${r.atualizadas} atualizada(s), ${r.removidas} removida(s).`);
+        }
+    } catch (error) {
+        console.warn(`[memória] Não foi possível consolidar agora; será feito na próxima abertura (${(error as Error).message}).`);
+    }
+}
+
+console.log(`\nUtilize o identificador ${session.sessionId} (--sessao) para retomar esta conversa.`);
+
+function printResult(result: ResultadoTurno) {
     const streamed = modo === 'stream' && result.origem !== 'guarda-entrada' && result.origem !== 'guarda-critica';
 
     if (streamed && result.origem === 'guarda-saida') {

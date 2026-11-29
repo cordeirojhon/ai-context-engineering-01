@@ -1,5 +1,5 @@
-import type { AssistantResult, Beneficiario, Categoria, History, Politica, Trecho } from './types.ts';
-import { buildContext, TAGS } from "./context/buildContext.ts";
+import type { AssistantResult, Beneficiario, Categoria, History, Memoria, MemoriaSessao, Politica, Trecho } from './types.ts';
+import { buildContext, renderBeneficiario, renderMemoria, renderTrechos, TAGS } from "./context/buildContext.ts";
 import { criticalGuard } from "./guards/criticalGuard.ts";
 import { validateInput } from "./guards/validateInput.ts";
 import { validateOutput } from "./guards/validateOutput.ts";
@@ -19,6 +19,11 @@ export type AnswerParams = {
     vectorRepository: VectorRepository;
     modo: Modo;
     onDelta?: (delta: string) => void;  // usado no modo stream
+    // Memória do cliente. Ausente = atendimento sem estado (baseline da comparação).
+    memoria?: {
+        sessao: MemoriaSessao;
+        buscar?: (pergunta: string, embeddings: number[]) => Memoria[];
+    };
 }
 
 export const FALLBACK_SEGURO =
@@ -46,11 +51,15 @@ export async function answer(params: AnswerParams): Promise<AssistantResult> {
         return result("encaminhado", critical.resposta, "guarda-critica", { regraAcionada: critical.regra });
     }
 
-    // 3. RAG: recupera os trechos relevantes da base de conhecimento
-    const trechos: Trecho[] = vectorRepository.search(question, await embed(question));
+    // 3. Recuperação: o mesmo embedding da pergunta busca trechos da base (RAG)
+    //    e memórias de longo prazo relevantes do cliente
+    const questionEmbeddings = await embed(question);
+    const trechos: Trecho[] = vectorRepository.search(question, questionEmbeddings);
+    const memorias: Memoria[] = params.memoria?.buscar?.(question, questionEmbeddings) ?? [];
+    const memoria = params.memoria ? { longoPrazo: memorias, sessao: params.memoria.sessao } : undefined;
 
-    // 4. Contexto em camadas: instruções globais | regras | dados do beneficiário | base de conhecimento
-    const system = buildContext({ globalInstructions, policy, beneficiario, trechos });
+    // 4. Contexto em camadas: instruções globais | regras | dados do beneficiário | memória | base de conhecimento
+    const system = buildContext({ globalInstructions, policy, beneficiario, memoria, trechos });
     const messages: History[] = [...history, { role: "user", content: question }];
 
     // 5. Geração
@@ -58,7 +67,11 @@ export async function answer(params: AnswerParams): Promise<AssistantResult> {
     let critica: AssistantResult["critica"];
     let rascunho: string | undefined;
     if (modo === "critica") {
-        const generated = await generateWithCritique(system, messages, policy);
+        // O auditor recebe as MESMAS fontes do gerador (cadastro, memória, histórico e trechos da base).
+        // Sem elas, ele julga a R06 às cegas: reprovava respostas corretas como "inventadas"
+        // e não percebia respostas que contradiziam a conversa.
+        const fontes = renderFontesAuditoria(beneficiario, memoria, history, trechos);
+        const generated = await generateWithCritique(system, messages, policy, fontes);
         bruta = generated.final;
         critica = generated.critique;
         rascunho = generated.draft;
@@ -71,11 +84,29 @@ export async function answer(params: AnswerParams): Promise<AssistantResult> {
     const outputResult = validateOutput(texto);
     if (!outputResult.isValid) {
         return result("encaminhado", FALLBACK_SEGURO, "guarda-saida", {
-            bruta, critica, rascunho, trechos, errosSaida: outputResult.errors,
+            bruta, critica, rascunho, trechos, memorias, errosSaida: outputResult.errors,
         });
     }
 
-    return result(categoria, texto, "modelo", { bruta, critica, rascunho, trechos });
+    return result(categoria, texto, "modelo", { bruta, critica, rascunho, trechos, memorias });
+}
+
+function renderFontesAuditoria(
+    beneficiario: Beneficiario,
+    memoria: { longoPrazo: Memoria[]; sessao: MemoriaSessao } | undefined,
+    history: History[],
+    trechos: Trecho[],
+): string {
+    const recentes = history.length
+        ? history.map(m => `${m.role === "user" ? "BENEFICIÁRIO" : "ASSISTENTE"}: ${m.content}`).join("\n")
+        : "(nenhuma)";
+    return [
+        `Dados do beneficiário:\n${renderBeneficiario(beneficiario)}`,
+        memoria
+            ? `Memória:\n${renderMemoria(memoria)}\n\nMensagens recentes desta sessão:\n${recentes}`
+            : "Memória: atendimento sem histórico nem memória (esta é a primeira mensagem conhecida do beneficiário).",
+        `Trechos da base de conhecimento:\n${renderTrechos(trechos)}`,
+    ].join("\n\n");
 }
 
 export function parseTag(raw: string): { categoria: Categoria; texto: string } {
