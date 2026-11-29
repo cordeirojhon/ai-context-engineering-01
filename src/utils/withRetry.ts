@@ -17,7 +17,10 @@ export async function withRetry<T>(
                     // 429 = Too Many Requests, 5xx = erros do servidor
                     (error.status === 429 || (error.status ?? 0) >= 500));
 
-            if (!isRetryable || attempt === retries) {
+            // Cota diária esgotada (ex.: 500 req/dia no plano gratuito) só volta em horas: retry não resolve.
+            const isDailyQuota = /per ?day|PerDay/i.test((error as Error).message ?? "");
+
+            if (!isRetryable || isDailyQuota || attempt === retries) {
                 throw error;
             }
 

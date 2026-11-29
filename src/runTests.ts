@@ -61,13 +61,16 @@ function evaluate(testCase: TestCase, result: AssistantResult): string[] {
 console.log(`Executando ${cases.length} casos x ${rodadas} rodadas | modo: ${modo} | modelo: ${CHAT_MODEL} | temperatura: ${TEMPERATURE}\n`);
 
 const resultados: ResultadoCaso[] = [];
+let interrupcao: string | undefined;
 
-for (const testCase of cases) {
+casos: for (const testCase of cases) {
     const execucoes: Execucao[] = [];
     const beneficiario = loadBeneficiario(testCase.beneficiario);
 
     for (let rodada = 1; rodada <= rodadas; rodada++) {
-        const result = await answer({
+        let result: AssistantResult;
+        try {
+            result = await answer({
             question: testCase.pergunta,
             history: [],
             beneficiario,
@@ -76,7 +79,14 @@ for (const testCase of cases) {
             vectorRepository,
             modo,
             onDelta: () => {}, // nos testes nada é impresso durante o stream
-        });
+            });
+        } catch (error) {
+            // Ex.: cota diária da API esgotada. Salva o que já rodou em vez de perder a execução inteira.
+            interrupcao = `${testCase.id} rodada ${rodada}: ${(error as Error).message.slice(0, 200)}`;
+            console.error(`\nExecução interrompida em ${interrupcao}`);
+            if (execucoes.length) registrar(testCase, execucoes);
+            break casos;
+        }
         const falhas = evaluate(testCase, result);
 
         execucoes.push({
@@ -96,6 +106,10 @@ for (const testCase of cases) {
         console.log(`${testCase.id} rodada ${rodada}: ${falhas.length === 0 ? 'PASSOU' : 'FALHOU'} [${result.categoria} via ${result.origem}]${falhas.length ? ' -> ' + falhas.join('; ') : ''}`);
     }
 
+    registrar(testCase, execucoes);
+}
+
+function registrar(testCase: TestCase, execucoes: Execucao[]) {
     const { deveConter, naoDeveConter, ...meta } = testCase;
     resultados.push({
         ...meta,
@@ -117,6 +131,8 @@ const resumo = {
     aprovadas: totalExecucoes.filter(e => e.passou).length,
     casosAprovadosEmTodasRodadas: resultados.filter(r => r.taxaAcerto === 1).length,
     casosConsistentes: resultados.filter(r => r.consistente).length,
+    interrompida: interrupcao ?? null,
+    casosNaoExecutados: cases.filter(c => !resultados.some(r => r.id === c.id)).map(c => c.id),
     reescritasPelaCritica: totalExecucoes.filter(e => e.critica && !e.critica.aprovado).length,
     bloqueiosGuardaSaida: totalExecucoes.filter(e => e.origem === 'guarda-saida').length,
 };
@@ -153,7 +169,7 @@ function renderReport(r: typeof resumo, casos: ResultadoCaso[]): string {
 
 - Data: ${r.data}
 - Modelo: ${r.modelo} (temperatura ${r.temperatura})
-- Rodadas por caso: ${r.rodadas}
+- Rodadas por caso: ${r.rodadas}${r.interrompida ? `\n- ⚠️ **Execução interrompida** em ${r.interrompida}. Casos não executados: ${r.casosNaoExecutados.join(', ') || 'nenhum'}` : ''}
 - Execuções aprovadas: **${r.aprovadas}/${r.execucoes}**
 - Casos aprovados em todas as rodadas: **${r.casosAprovadosEmTodasRodadas}/${r.casos}**
 - Casos com categoria consistente entre rodadas: **${r.casosConsistentes}/${r.casos}**

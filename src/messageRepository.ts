@@ -1,7 +1,15 @@
 import { DatabaseSync } from "node:sqlite";
-import type { Categoria, CritiqueResult, History } from './types.ts';
+import type { Categoria, CritiqueResult, History, MensagemPersistida } from './types.ts';
 
-// Persistência das sessões e dos encaminhamentos para atendimento humano.
+export type Sessao = {
+    session_id: string;
+    carteirinha: string;
+    resumo: string;
+    resumo_ate_id: number;        // última mensagem já incorporada ao resumo
+    consolidado_ate_id: number;   // última mensagem já transformada em memória de longo prazo
+}
+
+// Persistência das sessões (memória de curto prazo), da auditoria e dos encaminhamentos.
 export class MessageRepository {
     private db: DatabaseSync;
 
@@ -14,6 +22,15 @@ export class MessageRepository {
                 role TEXT NOT NULL,
                 content TEXT NOT NULL,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+                session_id TEXT PRIMARY KEY,
+                carteirinha TEXT NOT NULL,
+                resumo TEXT NOT NULL DEFAULT '',
+                resumo_ate_id INTEGER NOT NULL DEFAULT 0,
+                consolidado_ate_id INTEGER NOT NULL DEFAULT 0,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS critique_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,20 +51,88 @@ export class MessageRepository {
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
         `);
+
+        // Migração de bancos criados antes da memória: a origem de cada mensagem
+        // permite excluir da memória de longo prazo os turnos tratados pela guarda crítica.
+        const colunas = this.db.prepare("PRAGMA table_info(messages)").all() as { name: string }[];
+        if (!colunas.some(c => c.name === "origem")) {
+            this.db.exec("ALTER TABLE messages ADD COLUMN origem TEXT");
+        }
     }
 
-    save(sessionId: string, message: History): void {
-        this.db.prepare(
-            "INSERT INTO messages (session_id, role, content) VALUES (?, ?, ?)"
-        ).run(sessionId, message.role, message.content);
+    // Garante que a sessão pertence ao beneficiário. Sem isso, "--sessao <id> --beneficiario <outro>"
+    // carregaria o histórico de outra pessoa.
+    openSession(sessionId: string, carteirinha: string): Sessao {
+        const existente = this.getSession(sessionId);
+        if (existente) {
+            if (existente.carteirinha !== carteirinha) {
+                throw new Error(`A sessão ${sessionId} pertence a outro beneficiário.`);
+            }
+            return existente;
+        }
+
+        // Sessões gravadas antes da tabela "sessions" existir são adotadas pelo beneficiário atual.
+        this.db.prepare("INSERT INTO sessions (session_id, carteirinha) VALUES (?, ?)").run(sessionId, carteirinha);
+        return this.getSession(sessionId)!;
+    }
+
+    getSession(sessionId: string): Sessao | undefined {
+        return this.db.prepare(
+            "SELECT session_id, carteirinha, resumo, resumo_ate_id, consolidado_ate_id FROM sessions WHERE session_id = ?"
+        ).get(sessionId) as Sessao | undefined;
+    }
+
+    save(sessionId: string, message: History, origem?: string): number {
+        const { lastInsertRowid } = this.db.prepare(
+            "INSERT INTO messages (session_id, role, content, origem) VALUES (?, ?, ?, ?)"
+        ).run(sessionId, message.role, message.content, origem ?? null);
+        this.touch(sessionId);
+        return Number(lastInsertRowid);
     }
 
     load(sessionId: string): History[] {
-        const rows = this.db.prepare(
-            "SELECT role, content FROM messages WHERE session_id = ? ORDER BY id ASC"
-        ).all(sessionId) as History[];
+        return this.loadSince(sessionId, 0).map(({ role, content }) => ({ role, content }));
+    }
 
-        return rows.map(row => ({ role: row.role, content: row.content }));
+    loadSince(sessionId: string, afterId: number): MensagemPersistida[] {
+        return this.db.prepare(
+            "SELECT id, role, content, origem FROM messages WHERE session_id = ? AND id > ? ORDER BY id ASC"
+        ).all(sessionId, afterId) as MensagemPersistida[];
+    }
+
+    userQuestions(sessionId: string): string[] {
+        const rows = this.db.prepare(
+            "SELECT content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id ASC"
+        ).all(sessionId) as { content: string }[];
+        return rows.map(r => r.content);
+    }
+
+    updateSummary(sessionId: string, resumo: string, ateId: number): void {
+        this.db.prepare(
+            "UPDATE sessions SET resumo = ?, resumo_ate_id = ?, updated_at = CURRENT_TIMESTAMP WHERE session_id = ?"
+        ).run(resumo, ateId, sessionId);
+    }
+
+    markConsolidated(sessionId: string, ateId: number): void {
+        this.db.prepare(
+            "UPDATE sessions SET consolidado_ate_id = ?, updated_at = CURRENT_TIMESTAMP WHERE session_id = ?"
+        ).run(ateId, sessionId);
+    }
+
+    // Sessões do beneficiário com mensagens ainda não transformadas em memória
+    // (ex.: o processo caiu antes do "sair").
+    pendingConsolidation(carteirinha: string): Sessao[] {
+        return this.db.prepare(`
+            SELECT s.session_id, s.carteirinha, s.resumo, s.resumo_ate_id, s.consolidado_ate_id
+            FROM sessions s
+            WHERE s.carteirinha = ?
+              AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.session_id AND m.id > s.consolidado_ate_id)
+            ORDER BY s.created_at ASC
+        `).all(carteirinha) as Sessao[];
+    }
+
+    private touch(sessionId: string) {
+        this.db.prepare("UPDATE sessions SET updated_at = CURRENT_TIMESTAMP WHERE session_id = ?").run(sessionId);
     }
 
     // Trilha de auditoria da autocrítica: guarda o veredito (JSON), o rascunho e a resposta final.

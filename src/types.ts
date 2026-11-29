@@ -65,4 +65,36 @@ export type AssistantResult = {
     rascunho?: string;           // primeira versão gerada, antes da autocrítica
     trechos: Trecho[];
     errosSaida?: string[];
+    memorias?: Memoria[];        // memórias de longo prazo injetadas no contexto
+}
+
+// Memória de longo prazo do cliente (persiste entre sessões, por carteirinha).
+// Mapeamento do enunciado (CRM): histórico de pedidos -> solicitacao; preferências -> preferencia;
+// problemas anteriores -> problema; contexto de relacionamento -> relacionamento.
+export type TipoMemoria = 'preferencia' | 'solicitacao' | 'problema' | 'relacionamento';
+
+export type Memoria = {
+    id: number;
+    tipo: TipoMemoria;
+    conteudo: string;
+    sessionId: string;
+    atualizadoEm: string;        // AAAA-MM-DD
+    score?: number;              // relevância para a pergunta atual (só nas recuperadas)
+}
+
+// Memória de curto prazo: o que o modelo recebe sobre a sessão atual além das mensagens recentes.
+export type MemoriaSessao = {
+    resumo: string;              // resumo persistido das mensagens que saíram da janela
+    perguntas: string[];         // perguntas do beneficiário nesta sessão, em ordem (fato calculado no código)
+}
+
+// Tudo que o assistente sabe sobre o cliente além da pergunta atual.
+export type ContextoMemoria = {
+    longoPrazo: Memoria[];
+    sessao: MemoriaSessao;
+}
+
+export type MensagemPersistida = History & {
+    id: number;
+    origem: string | null;
 }
