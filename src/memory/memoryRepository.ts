@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import type { Memoria, TipoMemoria } from '../types.ts';
 import { cosineSimilarity } from "../utils/cosineSimilarity.ts";
+import { agoraSQL } from "../utils/clock.ts";
+import { PARAMETROS_MEMORIA } from "./parametros.ts";
 
 type Linha = {
     id: number; tipo: TipoMemoria; conteudo: string; session_id: string;
@@ -40,8 +42,8 @@ export class MemoryRepository {
 
     add(carteirinha: string, tipo: TipoMemoria, conteudo: string, embeddings: number[], sessionId: string): number {
         const { lastInsertRowid } = this.db.prepare(
-            "INSERT INTO customer_memory (carteirinha, tipo, conteudo, embeddings, session_id) VALUES (?, ?, ?, ?, ?)"
-        ).run(carteirinha, tipo, conteudo, JSON.stringify(embeddings), sessionId);
+            "INSERT INTO customer_memory (carteirinha, tipo, conteudo, embeddings, session_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).run(carteirinha, tipo, conteudo, JSON.stringify(embeddings), sessionId, agoraSQL(), agoraSQL());
         return Number(lastInsertRowid);
     }
 
@@ -57,8 +59,8 @@ export class MemoryRepository {
 
     deactivate(carteirinha: string, id: number): boolean {
         const { changes } = this.db.prepare(
-            "UPDATE customer_memory SET ativo = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND carteirinha = ? AND ativo = 1"
-        ).run(id, carteirinha);
+            "UPDATE customer_memory SET ativo = 0, updated_at = ? WHERE id = ? AND carteirinha = ? AND ativo = 1"
+        ).run(agoraSQL(), id, carteirinha);
         return Number(changes) > 0;
     }
 
@@ -83,7 +85,13 @@ export class MemoryRepository {
     // Usa só o cosseno (sem o componente de palavras-chave do RAG): na calibração, termos genéricos
     // como "plano" aproximavam memórias sem relação com a pergunta (ver docs/memoria.md §3).
     search(carteirinha: string, pergunta: string, perguntaEmbeddings: number[], opcoes: OpcoesBusca = {}): Memoria[] {
-        const { excluirSessao, topK = 3, minScore = 0.65, maxPreferencias = 5, referenciaPassado = false } = opcoes;
+        const {
+            excluirSessao,
+            topK = PARAMETROS_MEMORIA.topK,
+            minScore = PARAMETROS_MEMORIA.minScore,
+            maxPreferencias = PARAMETROS_MEMORIA.maxPreferencias,
+            referenciaPassado = false,
+        } = opcoes;
         const rows = (this.db.prepare(
             "SELECT id, tipo, conteudo, session_id, embeddings, updated_at FROM customer_memory WHERE carteirinha = ? AND ativo = 1"
         ).all(carteirinha) as Linha[]).filter(r => r.session_id !== excluirSessao);

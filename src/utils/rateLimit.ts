@@ -6,6 +6,7 @@ const minIntervalMs = Math.ceil(60_000 / RPM);
 let nextSlot = 0;
 
 export async function rateLimit(): Promise<void> {
+    if (process.env.LLM_MODE === "replay") return; // sem chamadas à API, sem espera
     const now = Date.now();
     const wait = Math.max(0, nextSlot - now);
     nextSlot = Math.max(now, nextSlot) + minIntervalMs;

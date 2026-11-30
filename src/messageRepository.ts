@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import type { Categoria, CritiqueResult, History, MensagemPersistida } from './types.ts';
+import { agora, sufixoProtocolo } from "./utils/clock.ts";
 
 export type Sessao = {
     session_id: string;
@@ -156,7 +157,7 @@ export class MessageRepository {
 
     // Simula a abertura de um chamado para a fila de atendimento humano.
     escalate(sessionId: string, carteirinha: string, motivo: Categoria | string, mensagem: string): string {
-        const protocolo = `ATD-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-${Math.floor(Math.random() * 1000).toString().padStart(3, "0")}`;
+        const protocolo = `ATD-${agora().toISOString().replace(/\D/g, "").slice(0, 14)}-${sufixoProtocolo()}`;
         this.db.prepare(
             "INSERT INTO escalations (protocolo, session_id, carteirinha, motivo, mensagem) VALUES (?, ?, ?, ?, ?)"
         ).run(protocolo, sessionId, carteirinha, motivo, mensagem);

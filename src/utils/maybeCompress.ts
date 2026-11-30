@@ -23,6 +23,7 @@ export async function maybeCompress(
     resumoAteId: number,
     recentes: MensagemPersistida[],
     limites: { maxTokens: number; maxInteractions: number } = { maxTokens: MAX_HISTORY_TOKENS, maxInteractions: MAX_INTERACTIONS },
+    resumir: (mensagens: History[], resumoAnterior: string) => Promise<string> = summarizeHistory,
 ): Promise<JanelaComprimida> {
     const excedeu = recentes.length > limites.maxInteractions * 2 || estimateTokens(recentes) > limites.maxTokens;
     if (!excedeu || recentes.length < 4) {
@@ -35,7 +36,7 @@ export async function maybeCompress(
     const antigas = recentes.slice(0, corte);
 
     return {
-        resumo: await summarizeHistory(antigas.map(toHistory), resumo),
+        resumo: await resumir(antigas.map(toHistory), resumo),
         resumoAteId: antigas.at(-1)!.id,
         recentes: recentes.slice(corte),
         comprimiu: true,

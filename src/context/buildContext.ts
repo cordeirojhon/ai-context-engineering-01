@@ -1,5 +1,6 @@
 import type { Beneficiario, ContextoMemoria, Politica, Trecho } from '../types.ts';
 import { diasDePlano } from "./loadBeneficiario.ts";
+import { agora } from "../utils/clock.ts";
 
 export type ContextInput = {
     globalInstructions: string;
@@ -52,7 +53,7 @@ ${gatilhos}
 `.trim();
 }
 
-export function renderBeneficiario(b: Beneficiario, hoje = new Date()): string {
+export function renderBeneficiario(b: Beneficiario, hoje = agora()): string {
     return `
 Data de hoje: ${hoje.toISOString().slice(0, 10)}
 Nome: ${b.nome}

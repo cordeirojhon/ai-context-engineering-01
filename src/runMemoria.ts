@@ -5,6 +5,8 @@ import * as crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
 import type { Modo } from './assistant.ts';
 import { CHAT_MODEL, TEMPERATURE } from './clients/openai.ts';
+import { LLM_MODE } from './llm/cache.ts';
+import { agora } from './utils/clock.ts';
 import { DEFAULT_GLOBAL_INSTRUCTIONS } from './context/globalInstructions.ts';
 import { loadBeneficiario } from './context/loadBeneficiario.ts';
 import { loadPolicy } from './context/loadPolicy.ts';
@@ -18,11 +20,12 @@ import { CENARIOS_MEMORIA, type CenarioMemoria, type Turno } from './tests/memor
 // - com memória: as sessões de cada cenário rodam em sequência em um banco isolado; ao fim de cada
 //   sessão a conversa é consolidada na memória de longo prazo, como no chat.
 // - sem memória: cada turno avaliado roda sem histórico e sem memória (atendimento sem estado).
-// Uso: npm run test:memoria -- [--cenario M01] [--stream]
+// Uso: npm run test:memoria -- [--cenario M01] [--stream] [--saida <pasta>]
 const { values: args } = parseArgs({
     options: {
         cenario: { type: 'string' },
         stream: { type: 'boolean', default: false },
+        saida: { type: 'string' },
     },
 });
 
@@ -150,8 +153,9 @@ rmSync(tmp, { recursive: true, force: true });
 
 const turnos = resultados.flatMap(r => r.turnos);
 const resumo = {
-    data: new Date().toISOString(),
+    data: agora().toISOString(),
     modo,
+    llm: LLM_MODE,
     modelo: CHAT_MODEL,
     temperatura: TEMPERATURE,
     cenarios: resultados.length,
@@ -160,7 +164,7 @@ const resumo = {
     aprovadosSemMemoria: turnos.filter(t => t.semMemoria.passou).length,
 };
 
-const outDir = args.cenario ? `outputs/parcial/memoria-${args.cenario}` : 'outputs/memoria';
+const outDir = args.saida ?? (args.cenario ? `outputs/parcial/memoria-${args.cenario}` : 'outputs/memoria');
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/resultados.json`, JSON.stringify({ resumo, resultados }, (_k, v) => v instanceof RegExp ? String(v) : v, 2));
 writeFileSync(`${outDir}/relatorio.md`, renderReport());
@@ -226,7 +230,7 @@ function renderReport(): string {
     return `# Relatório — com memória × sem memória
 
 - Data: ${resumo.data}
-- Modelo: ${resumo.modelo} (temperatura ${resumo.temperatura}) · modo ${resumo.modo}
+- Modelo: ${resumo.modelo} (temperatura ${resumo.temperatura}) · modo ${resumo.modo} · LLM ${resumo.llm}
 - Turnos avaliados: ${resumo.turnosAvaliados}
 - Aprovados **com memória: ${resumo.aprovadosComMemoria}/${resumo.turnosAvaliados}** · **sem memória: ${resumo.aprovadosSemMemoria}/${resumo.turnosAvaliados}**
 

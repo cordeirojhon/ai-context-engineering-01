@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Beneficiario } from '../types.ts';
+import { agora } from "../utils/clock.ts";
 
 // CAMADA 3 — Dados do usuário: vêm de uma fonte de dados (aqui, um JSON que simula o cadastro).
 export function loadBeneficiario(carteirinha: string, path = "data/beneficiarios.json"): Beneficiario {
@@ -15,7 +16,7 @@ export function loadBeneficiario(carteirinha: string, path = "data/beneficiarios
 }
 
 // O cálculo de datas é feito no código, não pelo modelo: LLMs erram aritmética de datas.
-export function diasDePlano(dataAdesao: string, hoje = new Date()): number {
+export function diasDePlano(dataAdesao: string, hoje = agora()): number {
     const adesao = new Date(`${dataAdesao}T00:00:00`);
     return Math.floor((hoje.getTime() - adesao.getTime()) / 86_400_000);
 }

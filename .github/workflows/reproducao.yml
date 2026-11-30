@@ -1,0 +1,30 @@
+name: Reprodução
+
+# Não usa chave de API: a reprodução roda a partir das respostas gravadas em tests/fixtures/llm.json.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Testes unitários (offline)
+        run: npm test
+
+      - name: Reprodução do experimento de memória (fixtures, sem API)
+        if: hashFiles('tests/fixtures/llm.json') != ''
+        run: npm run test:reproduzir

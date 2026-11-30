@@ -4,13 +4,17 @@
   "description": "Assistente de atendimento de plano de saúde com policy layer, RAG, memória de sessão (janela + resumo persistido) e memória de longo prazo do cliente (Gemini).",
   "scripts": {
     "env:setup": "cp .env.example .env.local",
-    "ingest": "node --env-file=.env.local --disable-warning=ExperimentalWarning src/ingest.ts",
-    "chat": "node --env-file=.env.local --disable-warning=ExperimentalWarning src/chatbot.ts",
-    "test:cenarios": "node --env-file=.env.local --disable-warning=ExperimentalWarning src/runTests.ts",
+    "ingest": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/ingest.ts",
+    "chat": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/chatbot.ts",
+    "test:cenarios": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/runTests.ts",
     "typecheck": "tsc -p .",
     "auditoria": "node --disable-warning=ExperimentalWarning src/auditoria.ts",
     "memoria": "node --disable-warning=ExperimentalWarning src/memoria.ts",
-    "test:memoria": "node --env-file=.env.local --disable-warning=ExperimentalWarning src/runMemoria.ts"
+    "test:memoria": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/runMemoria.ts",
+    "test": "node --test --disable-warning=ExperimentalWarning \"src/tests/unit/*.test.ts\"",
+    "calibrar": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/calibrarMemoria.ts",
+    "fixtures:gravar": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/reproducao.ts --gravar",
+    "test:reproduzir": "node --disable-warning=ExperimentalWarning src/reproducao.ts"
   },
   "type": "module",
   "engines": {

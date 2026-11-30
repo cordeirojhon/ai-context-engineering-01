@@ -7,7 +7,7 @@ import { keywordScore } from "./utils/keywordScore.ts";
 export class VectorRepository {
     private db: DatabaseSync;
 
-    constructor(db = "vector_db.db") {
+    constructor(db = process.env.VECTOR_DB ?? "vector_db.db") {
         this.db = new DatabaseSync(db);
         this.db.exec(`
             CREATE TABLE IF NOT EXISTS documents (

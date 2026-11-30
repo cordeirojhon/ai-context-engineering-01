@@ -10,6 +10,7 @@ Entregável do micro-capstone *Implementando Chatbot com Persistência e Compres
 | 4. Usar memória na geração | [Uso na geração](#4-uso-na-geração) · camada 4 de [`buildContext.ts`](../src/context/buildContext.ts) + regra R10 |
 | 5. Evitar uso excessivo ou irrelevante | [Salvaguardas](#5-salvaguardas-contra-uso-excessivo-ou-indevido) |
 | Exemplos multi-turno + comparação com/sem memória | [`outputs/memoria/relatorio.md`](../outputs/memoria/relatorio.md) · [Resultados](#6-comparação-com-memória--sem-memória) |
+| Reprodutibilidade e auditoria por terceiros | [Reprodutibilidade](#8-reprodutibilidade) · fixtures + CI, sem chave de API |
 
 ## 1. Estrutura de armazenamento
 
@@ -68,11 +69,25 @@ memórias ativas do beneficiário (excluindo as da própria sessão, que já est
                       no máximo 3 por pergunta
 ```
 
+### Parâmetros
+
+Todos os limites ficam em um único arquivo, [`src/memory/parametros.ts`](../src/memory/parametros.ts), com a justificativa ao lado de cada valor:
+
+| Parâmetro | Valor | O que controla | Origem do valor |
+|---|---|---|---|
+| `minScore` | **0,65** (cosseno) | relevância mínima para um fato entrar no contexto | calibração abaixo ([`outputs/memoria/calibracao.md`](../outputs/memoria/calibracao.md)) |
+| `topK` | **3** | máximo de fatos por pergunta | limite de custo de contexto: a pergunta costuma tratar de 1 assunto |
+| `maxPreferencias` | **5** | máximo de preferências (entram sempre) | preferências são poucas; o limite evita crescimento sem controle |
+| `maxCaracteres` | **220** | tamanho de cada memória gravada | uma frase com data e protocolo cabe; parágrafos não |
+| `MAX_INTERACTIONS` | **10** | interações na janela antes de resumir | [`maybeCompress.ts`](../src/utils/maybeCompress.ts), configurável por variável de ambiente |
+| `MAX_HISTORY_TOKENS` | **3000** | tokens na janela antes de resumir | idem |
+| RAG `minScore` / `topK` / `alpha` | 0,50 / 6 / 0,7 | busca na base de conhecimento (não na memória) | [`vectorRepository.ts`](../src/vectorRepository.ts), calibrado no projeto anterior |
+
 **Por que preferências entram sempre?** Elas valem para qualquer resposta (como tratar o cliente, por qual canal), e a similaridade com a pergunta seria baixa ("a teleconsulta funciona domingo?" não se parece com "prefere ser chamada de Maria").
 
 **Por que um limite para os fatos?** Para que um reembolso antigo não apareça numa pergunta sobre teleconsulta.
 
-**Como o limite foi calibrado.** A primeira versão usava o score híbrido do RAG com limite 0,60, e as memórias certas não entravam (M02 e M03 falharam também *com* memória). Medindo perguntas reais contra memórias reais (`gemini-embedding-001`):
+**Como o limite foi calibrado.** A primeira versão usava o score híbrido do RAG com limite 0,60, e as memórias certas não entravam (M02 e M03 falharam também *com* memória). Medindo perguntas reais contra memórias reais (`gemini-embedding-001`) com [`src/calibrarMemoria.ts`](../src/calibrarMemoria.ts) (`npm run calibrar`, relatório completo em [`outputs/memoria/calibracao.md`](../outputs/memoria/calibracao.md)):
 
 | Tipo de pergunta | Exemplo | Cosseno com a memória certa | Maior cosseno com memória sem relação |
 |---|---|---|---|
@@ -185,3 +200,35 @@ A análise do `atendimento.db` da versão anterior e a primeira execução da ba
 | Protocolo de encaminhamento não ficava no histórico | só era impresso no terminal | anexado à resposta gravada, então o assistente e a memória podem citá-lo |
 | Auditor reprovando respostas corretas por R06 ("não consta na base") | o auditor não recebia os trechos da base nem o cadastro | o auditor recebe as mesmas fontes do gerador |
 | Auditor reprovando o resumo da conversa ("do que estávamos falando?") e a reescrita trocando-o por "não possuo a informação" | sem trechos do RAG, o contexto mandava dizer que não havia informação; o auditor reavaliava respostas antigas do histórico | aviso de "sem trechos" condicionado ao histórico e à memória; o auditor julga só a resposta atual |
+
+## 8. Reprodutibilidade
+
+Um experimento com LLM não é reproduzível só com o código: ele depende da chave de API, da cota e da variação do modelo. Para que os resultados da §6 possam ser **reexecutados e auditados por terceiros, sem chave**, todas as chamadas ao modelo passam por uma camada de gravação e reprodução ([`src/llm/cache.ts`](../src/llm/cache.ts)):
+
+| `LLM_MODE` | Comportamento |
+|---|---|
+| `live` (padrão) | chama a API normalmente |
+| `record` | chama a API e grava cada resposta (texto ou embedding) em `tests/fixtures/llm.json` |
+| `replay` | **não chama a API**: devolve a resposta gravada para a mesma requisição |
+
+**Como a reprodução fica exata:**
+
+- **A chave de cada fixture é o hash da requisição completa** (modelo, temperatura, prompt de sistema e mensagens). Se qualquer prompt mudar no código, a fixture não é encontrada e o replay **falha de forma explícita**. Ele nunca devolve uma resposta que não corresponde ao código atual.
+- **Relógio fixo** ([`src/utils/clock.ts`](../src/utils/clock.ts)): com `FIXED_NOW`, a data de hoje, os "dias de plano", as datas das memórias e os números de protocolo ficam iguais entre execuções. Sem isso, os prompts mudariam a cada dia.
+- **Ambiente fixo**: o orquestrador ([`src/reproducao.ts`](../src/reproducao.ts)) define modelo, temperatura, tamanho da janela e um banco vetorial isolado, para não depender do `.env.local` de quem executa.
+- **Embeddings gravados em float32**, e a própria execução de gravação já usa os valores arredondados. Assim, gravação e reprodução calculam exatamente os mesmos cossenos.
+
+**Comandos:**
+
+```bash
+npm test                  # testes unitários offline (memória, compressão, gravação/reprodução, guardas)
+npm run test:reproduzir   # reexecuta ingestão + calibração + 5 cenários a partir das fixtures, SEM API,
+                          # e compara com outputs/memoria/ (respostas, categorias, memórias usadas e finais)
+npm run fixtures:gravar   # (requer GOOGLE_API_KEY) grava fixtures novas e regenera outputs/memoria/
+```
+
+O workflow [`.github/workflows/reproducao.yml`](../.github/workflows/reproducao.yml) roda `typecheck`, `npm test` e `npm run test:reproduzir` a cada push na `main` e em pull requests. Se alguém mudar um prompt sem regravar as fixtures, ou se a evidência versionada não corresponder ao código, o CI falha.
+
+**Testes unitários** ([`src/tests/unit/`](../src/tests/unit)): cobrem sem API a recuperação (limite, top-k, preferências, referência ao passado, isolamento por cliente e por sessão), a atualização com histórico, o dono da sessão, a consolidação incremental, o parse do extrator, a lista de perguntas da camada 4, a compressão (corte par, resumo incremental, limite por tokens) e a própria gravação/reprodução (resposta idêntica no replay; falha explícita quando a requisição muda).
+
+**Verificação do mecanismo:** antes da gravação real, o ciclo completo foi exercitado contra um servidor falso compatível com a API (136 requisições). O replay sem chave e sem servidor reproduziu a evidência de forma idêntica, o que confirma que nenhuma requisição do experimento depende de data, aleatoriedade ou ordem de execução.

@@ -3,9 +3,11 @@ import type { MessageRepository } from '../messageRepository.ts';
 import type { MemoryRepository } from './memoryRepository.ts';
 import { callModel } from "../utils/callModel.ts";
 import { embed } from "../utils/embed.ts";
+import { agora } from "../utils/clock.ts";
+import { PARAMETROS_MEMORIA } from "./parametros.ts";
 
 const TIPOS: TipoMemoria[] = ["preferencia", "solicitacao", "problema", "relacionamento"];
-const MAX_CHARS = 220;
+const MAX_CHARS = PARAMETROS_MEMORIA.maxCaracteres;
 
 type Operacoes = {
     adicionar: { tipo: TipoMemoria; conteudo: string }[];
@@ -39,7 +41,7 @@ export async function consolidateSession(
     }
 
     const existentes = memoryRepository.list(beneficiario.carteirinha);
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = agora().toISOString().slice(0, 10);
 
     const raw = await callModel(promptExtrator(beneficiario), [{
         role: "user",
@@ -117,7 +119,7 @@ Responda APENAS com JSON válido, sem markdown:
 `.trim();
 }
 
-function parseOperacoes(raw: string, idsValidos: Set<number>): Operacoes | null {
+export function parseOperacoes(raw: string, idsValidos: Set<number>): Operacoes | null {
     try {
         const parsed = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
         const texto = (v: unknown) => String(v ?? "").trim().slice(0, MAX_CHARS);
