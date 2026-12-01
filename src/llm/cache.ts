@@ -40,13 +40,22 @@ function salvar() {
     writeFileSync(FIXTURES_PATH, JSON.stringify(ordenado, null, 1) + "\n");
 }
 
+// Variante da execução (ex.: "rodada 2" da validação). Entra só na chave das respostas de texto:
+// a mesma requisição repetida em rodadas diferentes é gravada separadamente, então o replay
+// reproduz cada rodada exatamente (inclusive quando o modelo variou entre elas).
+let variante: string | null = null;
+
+export function definirVariante(v: string | null) {
+    variante = v;
+}
+
 export function chaveRequisicao(requisicao: unknown): string {
     return createHash("sha256").update(JSON.stringify(requisicao)).digest("hex").slice(0, 32);
 }
 
 export async function comCacheTexto(requisicao: unknown, live: () => Promise<string>): Promise<string> {
     if (LLM_MODE === "live") return live();
-    const chave = chaveRequisicao(requisicao);
+    const chave = chaveRequisicao(variante === null ? requisicao : { requisicao, variante });
     if (LLM_MODE === "replay") {
         const e = carregar()[chave];
         if (!e || e.tipo !== "texto") throw fixtureAusente(chave, requisicao);
@@ -86,6 +95,6 @@ function fixtureAusente(chave: string, requisicao: unknown): Error {
     const resumo = JSON.stringify(requisicao).slice(0, 300);
     return new Error(
         `Fixture ausente em ${FIXTURES_PATH} (chave ${chave}). A requisição não corresponde a nenhuma gravação: ` +
-        `o código ou os prompts mudaram desde a gravação? Grave de novo com "npm run fixtures:gravar". Requisição: ${resumo}...`,
+        `o código ou os prompts mudaram desde a gravação? Grave de novo com "npm run validar:gravar". Requisição: ${resumo}...`,
     );
 }
