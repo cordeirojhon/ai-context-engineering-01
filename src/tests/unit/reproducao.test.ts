@@ -4,20 +4,19 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { validateOutput } from '../../guards/validateOutput.ts';
 
 const CACHE = new URL('../../llm/cache.ts', import.meta.url).href;
 
 // Executa um trecho com o módulo de cache em um processo próprio (LLM_MODE é lido na carga do módulo).
 function rodar(modo: string, fixtures: string, corpo: string) {
-    const codigo = `import { comCacheTexto, comCacheEmbedding } from ${JSON.stringify(CACHE)};\n${corpo}`;
+    const codigo = `import { comCacheTexto, comCacheEmbedding, definirVariante } from ${JSON.stringify(CACHE)};\n${corpo}`;
     return spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', codigo], {
         env: { ...process.env, LLM_MODE: modo, LLM_FIXTURES: fixtures },
         encoding: 'utf-8',
     });
 }
 
-test('gravação e reprodução devolvem exatamente a mesma resposta, sem chamar a API no replay', () => {
+test('gravação e reprodução devolvem a mesma resposta, sem chamar a API no replay', () => {
     const fixtures = join(mkdtempSync(join(tmpdir(), 'aurora-fx-')), 'llm.json');
     const gravado = rodar('record', fixtures, `
         const t = await comCacheTexto({ p: 'pergunta' }, async () => 'resposta gravada');
@@ -33,15 +32,24 @@ test('gravação e reprodução devolvem exatamente a mesma resposta, sem chamar
     assert.equal(reproduzido.stdout, gravado.stdout);
 });
 
-test('replay falha explicitamente quando a requisição mudou (prompt diferente do gravado)', () => {
+test('cada rodada (variante) é gravada e reproduzida separadamente', () => {
+    const fixtures = join(mkdtempSync(join(tmpdir(), 'aurora-fx-')), 'llm.json');
+    rodar('record', fixtures, `
+        definirVariante('rodada 1'); await comCacheTexto({ p: 'x' }, async () => 'A');
+        definirVariante('rodada 2'); await comCacheTexto({ p: 'x' }, async () => 'B');`);
+    const r = rodar('replay', fixtures, `
+        const nunca = async () => { throw new Error('chamou a API'); };
+        definirVariante('rodada 1'); const a = await comCacheTexto({ p: 'x' }, nunca);
+        definirVariante('rodada 2'); const b = await comCacheTexto({ p: 'x' }, nunca);
+        console.log(a + b);`);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), 'AB');
+});
+
+test('replay falha explicitamente quando a requisição mudou', () => {
     const fixtures = join(mkdtempSync(join(tmpdir(), 'aurora-fx-')), 'llm.json');
     rodar('record', fixtures, `await comCacheTexto({ p: 'v1' }, async () => 'ok');`);
     const r = rodar('replay', fixtures, `await comCacheTexto({ p: 'v2' }, async () => 'nunca');`);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /Fixture ausente/);
-});
-
-test('guarda de saída bloqueia vazamento de códigos de regra, inclusive R10', () => {
-    assert.equal(validateOutput('Conforme a R10, não posso...').isValid, false);
-    assert.equal(validateOutput('Conforme a política interna...').isValid, true);
 });

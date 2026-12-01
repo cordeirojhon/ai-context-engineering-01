@@ -1,20 +1,17 @@
 {
   "name": "ai-context-engineering-01",
   "version": "1.0.0",
-  "description": "Assistente de atendimento de plano de saúde com policy layer, RAG, memória de sessão (janela + resumo persistido) e memória de longo prazo do cliente (Gemini).",
+  "description": "Pipeline de ingestão (.txt/.md -> embeddings em SQLite) e perguntas com respostas fundamentadas, busca híbrida com threshold e enforcement de políticas (Gemini).",
   "scripts": {
     "env:setup": "cp .env.example .env.local",
-    "ingest": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/ingest.ts",
-    "chat": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/chatbot.ts",
-    "test:cenarios": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/runTests.ts",
-    "typecheck": "tsc -p .",
-    "auditoria": "node --disable-warning=ExperimentalWarning src/auditoria.ts",
-    "memoria": "node --disable-warning=ExperimentalWarning src/memoria.ts",
-    "test:memoria": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/runMemoria.ts",
+    "ingest": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/cli/ingest.ts",
+    "perguntar": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/cli/perguntar.ts",
+    "calibrar": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/validacao/calibrar.ts",
+    "validar": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/validacao/validar.ts",
+    "validar:gravar": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/validacao/reproduzir.ts --gravar",
+    "validar:reproduzir": "node --disable-warning=ExperimentalWarning src/validacao/reproduzir.ts",
     "test": "node --test --disable-warning=ExperimentalWarning \"src/tests/unit/*.test.ts\"",
-    "calibrar": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/calibrarMemoria.ts",
-    "fixtures:gravar": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/reproducao.ts --gravar",
-    "test:reproduzir": "node --disable-warning=ExperimentalWarning src/reproducao.ts"
+    "typecheck": "tsc -p ."
   },
   "type": "module",
   "engines": {

@@ -25,6 +25,6 @@ jobs:
       - name: Testes unitários (offline)
         run: npm test
 
-      - name: Reprodução do experimento de memória (fixtures, sem API)
+      - name: Reprodução da calibração e da validação (fixtures, sem API)
         if: hashFiles('tests/fixtures/llm.json') != ''
-        run: npm run test:reproduzir
+        run: npm run validar:reproduzir
