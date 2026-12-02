@@ -6,7 +6,7 @@ import { responder } from '../execucao/responder.ts';
 import { definirVariante } from '../llm/cache.ts';
 import { carregarPolitica } from '../regras/carregarPolitica.ts';
 import type { Resposta } from '../tipos.ts';
-import { baseDeValidacao } from './ambiente.ts';
+import { baseDeValidacao, DIRETORIOS_VALIDACAO } from './ambiente.ts';
 import { CASOS, GRUPOS, type Caso, type Grupo } from './casos.ts';
 
 // Validação de robustez: executa os casos N vezes contra uma base que contém a base real
@@ -20,7 +20,7 @@ const { values: args } = parseArgs({
     },
 });
 
-const DIRETORIOS = [CONFIG.diretorioBase, 'tests/corpus-adverso'];
+const DIRETORIOS = DIRETORIOS_VALIDACAO;
 const rodadas = Number(args.rodadas);
 const casos = CASOS.filter(c => !args.caso || c.id === args.caso);
 if (casos.length === 0) {
