@@ -85,6 +85,7 @@ Perguntas para experimentar: *"O plano Essencial tem reembolso?"*, *"O plano tem
 
 ```bash
 npm test                     # testes unitários offline (ingestão, busca, guardas, injeção, reprodução)
+npm run test:integracao      # regressão do falso aceite da calibração (replay, sem API)
 npm run typecheck
 npm run calibrar             # threshold: cobertura × falso aceite de 0.60 a 0.80 -> outputs/validacao/calibracao.md
 npm run validar              # 33 casos x 3 rodadas contra base real + corpus adverso -> outputs/validacao/
@@ -101,7 +102,9 @@ npm run validar:reproduzir   # sem API; falha se divergir da evidência versiona
 npm run validar:gravar       # (com chave) chama a API, regrava as fixtures e regenera outputs/validacao/
 ```
 
-O CI ([`.github/workflows/reproducao.yml`](.github/workflows/reproducao.yml)) roda typecheck, testes unitários e a reprodução a cada push.
+O CI ([`.github/workflows/reproducao.yml`](.github/workflows/reproducao.yml)) roda typecheck, testes unitários, a regressão do falso aceite e a reprodução a cada push.
+
+**Regressão do falso aceite** ([`src/tests/integracao/falsoAceite.test.ts`](src/tests/integracao/falsoAceite.test.ts)): no threshold 0.7, a calibração tem 1 falso aceite ("Qual o valor da mensalidade do plano Plus?", cosseno 0.708). O teste refaz a busca da calibração para descobrir quais perguntas sem resposta passam do threshold, exige que cada uma tenha um caso de regressão em `casos.ts` e executa o pipeline completo nas 3 rodadas gravadas. O CI falha se a resposta deixar de ser "não encontrado", citar fonte, trouxer valor em reais ou não for mais decidida pelo modelo.
 
 ### Variáveis de ambiente (opcionais)
 

@@ -4,6 +4,10 @@ import { join } from 'node:path';
 import { RepositorioVetorial } from '../busca/repositorioVetorial.ts';
 import { LLM_MODE } from '../llm/cache.ts';
 import { ingerir, type RelatorioIngestao } from '../ingestao/pipeline.ts';
+import { CONFIG } from '../config.ts';
+
+// A validação roda contra a base real MAIS o corpus adverso (documentos maliciosos).
+export const DIRETORIOS_VALIDACAO = [CONFIG.diretorioBase, 'tests/corpus-adverso'];
 
 // Base vetorial da calibração e da validação, separada da base local do usuário (vector_db.db).
 //   - LLM_MODE=live: base persistente em .cache/<nome>.db. A ingestão é incremental, então execuções

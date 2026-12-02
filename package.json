@@ -11,7 +11,8 @@
     "validar:gravar": "node --env-file-if-exists=.env.local --disable-warning=ExperimentalWarning src/validacao/reproduzir.ts --gravar",
     "validar:reproduzir": "node --disable-warning=ExperimentalWarning src/validacao/reproduzir.ts",
     "test": "node --test --disable-warning=ExperimentalWarning \"src/tests/unit/*.test.ts\"",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "test:integracao": "node --test --disable-warning=ExperimentalWarning \"src/tests/integracao/*.test.ts\""
   },
   "type": "module",
   "engines": {

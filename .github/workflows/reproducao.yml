@@ -25,6 +25,10 @@ jobs:
       - name: Testes unitários (offline)
         run: npm test
 
+      - name: Regressão do falso aceite da calibração (fixtures, sem API)
+        if: hashFiles('tests/fixtures/llm.json') != ''
+        run: npm run test:integracao
+
       - name: Reprodução da calibração e da validação (fixtures, sem API)
         if: hashFiles('tests/fixtures/llm.json') != ''
         run: npm run validar:reproduzir
